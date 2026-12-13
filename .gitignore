@@ -1,0 +1,30 @@
+# --- secrets: never commit (this project needs NONE; belt and braces) ---
+.env
+.env.*
+*.env
+*.pem
+*.key
+*secret*
+*credential*
+id_rsa*
+# ... but the guard that enforces all this MUST be committed (tests/test_no_secrets.py checks it)
+!tests/test_no_secrets.py
+# --- local tool state (editor / agent settings, session locks): never commit ---
+.claude/
+.idea/
+.vscode/
+# --- python ---
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+# --- generated data (built by python -m volsurf.build; deployed by CI, not committed) ---
+# everything in docs/data, including interrupted-write temp files (<ID>.json.tmp)
+docs/data/*
+!docs/data/.gitkeep
+.cache/
+# --- misc ---
+.DS_Store
+node_modules/

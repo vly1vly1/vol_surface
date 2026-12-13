@@ -1,0 +1,11 @@
+# Exact pins: the hourly CI job installs these with --no-deps + pip check, so a
+# new upstream release never runs unreviewed. Bump deliberately (and run the
+# tests) when updating. Python >= 3.12.
+numpy==2.5.5
+scipy==1.18.1
+pytest==9.2.0
+# pytest's own dependencies on Python 3.12+ (pinned too)
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0

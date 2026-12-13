@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vol_surface — what the options market is pricing</title>
+  <meta name="description" content="Implied-volatility surfaces, skew, term structure, risk-neutral densities and Greeks for assets traded on Hyperliquid, built from public options data.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151a21'/%3E%3Cpath d='M4 22 Q10 8 16 16 T28 10' stroke='%23338ced' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7" crossorigin="anonymous" defer></script>
+  <script src="assets/greeks.js" defer></script>
+  <script src="assets/common.js" defer></script>
+  <script src="assets/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true"></span>vol_surface <small>what options price, for Hyperliquid names</small></a>
+      <nav class="nav" aria-label="Main">
+        <a href="#/" id="nav-board">Board</a>
+        <a href="learn.html">Learn</a>
+      </nav>
+      <div class="topbar-meta">
+        <span class="asof" id="topbar-asof"></span>
+        <button class="btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">Light</button>
+      </div>
+    </div>
+  </header>
+  <div class="banner" id="banner" hidden></div>
+  <main id="app" aria-live="polite">
+    <div class="loading">Loading the board…</div>
+  </main>
+  <footer class="site">
+    <p>Data: Hyperliquid perps (24/7 price reference), Deribit option chains (crypto), CBOE delayed quotes (US-listed options and ETF proxies). Public, read-only endpoints; no keys. Refreshed hourly by a scheduled build.</p>
+    <p>Educational tool, not investment advice. Probabilities are risk-neutral (they embed risk premia) and are not forecasts. US equity options are American; we use OTM quotes and price them as European on the put-call-parity forward.</p>
+  </footer>
+  <noscript><p style="padding:20px">This dashboard needs JavaScript.</p></noscript>
+</body>
+</html>

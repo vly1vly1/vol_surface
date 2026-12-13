@@ -1,0 +1,147 @@
+# Rebuild the vol-surface data from public market-data endpoints and deploy
+# docs/ to GitHub Pages. DESIGN.md §10.
+#
+# * No secrets and no keys: every data source is public and read-only. Our own
+#   code reads no environment variables (tests/test_no_secrets.py enforces it,
+#   and the first step below fails if that guard is not part of the repo);
+#   GitHub's own actions handle the Pages deployment token.
+# * Least privilege: the build job (third-party PyPI packages, live network
+#   data) can only read the repo and the Pages settings. Only the small deploy
+#   job, which runs nothing but actions/deploy-pages, may write Pages and mint
+#   the OIDC token. Python packages are pinned exactly in requirements.txt.
+# * Generated data (docs/data/) is never committed. Each run seeds its history
+#   from, and falls back per asset to, the copy already deployed on Pages, so
+#   history survives across deploys without commits.
+# * One-time setup: repository Settings -> Pages -> Source: "GitHub Actions".
+# * GitHub disables scheduled workflows in a public repo after 60 days without
+#   repository activity, and these runs commit nothing. The monthly keepalive
+#   job below re-enables this workflow through the REST API (the approach the
+#   keepalive actions use). If the schedule has stopped anyway, re-enable it in
+#   the Actions tab; the site shows a "data is N hours old" banner meanwhile.
+
+name: Refresh data and deploy Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 * * * *'      # hourly, at minute 23 (UTC): build + deploy
+    - cron: '47 4 1 * *'      # monthly: keepalive only (see the keepalive job)
+  workflow_dispatch:
+
+permissions: {}               # nothing by default; each job asks for what it needs
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.schedule != '47 4 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read          # check out the repo
+      pages: read             # configure-pages reads the deployed site's URL
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # A *secret* pattern in .gitignore once kept the guard out of the public
+      # repo, so the suite passed without it. Fail loudly if it is not tracked.
+      - name: The secrets guard is part of the repository
+        run: git ls-files --error-unmatch tests/test_no_secrets.py
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      # Every package, transitive ones included, is pinned in requirements.txt;
+      # --no-deps plus pip check fails the run instead of silently pulling an
+      # unpinned release.
+      - name: Install dependencies (exact pins)
+        run: |
+          python -m pip install --no-deps -r requirements.txt
+          python -m pip check
+
+      - name: Tests (offline, fixtures only)
+        run: python -m pytest -q
+
+      - name: Tests (greeks.js, app.js helpers)
+        run: |
+          node tests/js/test_greeks.mjs
+          node tests/js/test_app_helpers.mjs
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      # The deployed site's data/ folder is the per-asset fallback and the
+      # history seed. Its URL is configure-pages' base_url (handles custom
+      # domains); nothing is hardcoded and there is no guessed fallback.
+      - name: Require the deployed site URL
+        if: steps.pages.outputs.base_url == ''
+        run: |
+          echo "::error::actions/configure-pages returned no base_url: enable Pages (Settings -> Pages -> Source: GitHub Actions)."
+          exit 1
+
+      # A single failed asset does not fail this step (build.py degrades to
+      # stale/error). It exits 1 only if every asset errored. It exits 2, on
+      # purpose, when the deployed history.json cannot be read for any reason
+      # other than a 404 (network, timeout, 5xx, not JSON): nothing is written,
+      # the job stops before deploy, and the deployed history is kept. A 404
+      # (the first deploy) starts a fresh history.
+      - name: Build data
+        run: >-
+          python -m volsurf.build --out docs/data
+          --fallback-url "${{ steps.pages.outputs.base_url }}/data/"
+          --history-url "${{ steps.pages.outputs.base_url }}/data/history.json"
+
+      # Refuse to publish if ZERO assets are ok (every live fetch failed), if an
+      # ok/stale asset has no data file, if the data are synthetic mock data,
+      # if history.json is malformed, or on any key-material / personal-data
+      # pattern match in the generated files.
+      - name: Check the build
+        run: python scripts/check_build.py docs/data
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write            # publish the artifact
+      id-token: write         # deploy-pages authenticates with OIDC
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  keepalive:
+    if: github.event_name == 'schedule' && github.event.schedule == '47 4 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write          # enable this workflow; nothing else
+    steps:
+      - name: Re-enable this workflow (resets the 60-day inactivity timer)
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.actions.enableWorkflow({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'refresh.yml',
+            });

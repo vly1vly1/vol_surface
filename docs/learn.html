@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Learn — reading a volatility surface like a vol trader</title>
+  <meta name="description" content="A practical guide to implied volatility, smiles, skew, term structure, SVI, risk-neutral densities and every option Greek, with interactive charts.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23151a21'/%3E%3Cpath d='M4 22 Q10 8 16 16 T28 10' stroke='%23338ced' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZMP/7XUzwPTstBeZFe/+rCMvRwr4yROQP43s0Xk" crossorigin="anonymous" defer></script>
+  <script src="assets/greeks.js" defer></script>
+  <script src="assets/common.js" defer></script>
+  <script src="assets/learn.js" defer></script>
+</head>
+<body class="learn-page">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html#/"><span class="brand-mark" aria-hidden="true"></span>vol_surface <small>what options price, for Hyperliquid names</small></a>
+      <nav class="nav" aria-label="Main">
+        <a href="index.html#/">Board</a>
+        <a href="learn.html" class="active" aria-current="page">Learn</a>
+      </nav>
+      <div class="topbar-meta">
+        <button class="btn" id="theme-toggle" type="button" aria-label="Toggle light or dark theme">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="learn-layout">
+    <nav class="toc" aria-label="Contents">
+      <details open>
+        <summary>Contents</summary>
+        <ol>
+          <li><a href="#start">Start here</a></li>
+          <li><a href="#implied-vol">Implied vol is the price</a></li>
+          <li><a href="#realized">Realized vol</a></li>
+          <li><a href="#vrp">Variance risk premium</a></li>
+          <li><a href="#smile">Smile and skew: what and why</a></li>
+          <li><a href="#term-structure">Term structure, events, implied move</a></li>
+          <li><a href="#reading-surface">Reading the 3-D surface</a></li>
+          <li><a href="#axes">Log-moneyness vs delta</a></li>
+          <li><a href="#svi">SVI and no-arbitrage</a></li>
+          <li><a href="#density">Risk-neutral density</a></li>
+          <li><a href="#bsm">The model and the Greeks</a>
+            <ol class="toc-greeks">
+              <li><a href="#g-delta">Delta</a></li><li><a href="#g-gamma">Gamma</a></li><li><a href="#g-vega">Vega</a></li>
+              <li><a href="#g-theta">Theta</a></li><li><a href="#g-rho">Rho</a></li><li><a href="#g-vanna">Vanna</a></li>
+              <li><a href="#g-volga">Volga</a></li><li><a href="#g-charm">Charm</a></li><li><a href="#g-veta">Veta</a></li>
+              <li><a href="#g-speed">Speed</a></li><li><a href="#g-zomma">Zomma</a></li><li><a href="#g-color">Color</a></li>
+              <li><a href="#g-ultima">Ultima</a></li><li><a href="#g-dual">Dual delta/gamma</a></li>
+              <li><a href="#g-elasticity">Elasticity</a></li><li><a href="#g-prob">P(ITM)</a></li>
+            </ol>
+          </li>
+          <li><a href="#theta-gamma">Theta vs gamma</a></li>
+          <li><a href="#gamma-scalping">Gamma scalping</a></li>
+          <li><a href="#vega-term">Vega across the term structure</a></li>
+          <li><a href="#skew-cost">Vanna, volga: why skew costs money</a></li>
+          <li><a href="#weekend-decay">Charm and weekend decay</a></li>
+          <li><a href="#pin-risk">Pin risk</a></li>
+          <li><a href="#perps">Perps vs options</a></li>
+          <li><a href="#frames">Price frames (HL vs venue)</a></li>
+          <li><a href="#weekend-gap">The xyz weekend gap</a></li>
+          <li><a href="#coin-margined">Coin-margined options</a></li>
+          <li><a href="#reading-board">Desk checklist</a></li>
+          <li><a href="#glossary">Glossary</a></li>
+          <li><a href="#caveats">Data and caveats</a></li>
+        </ol>
+      </details>
+    </nav>
+
+    <article class="learn-body">
+      <header class="learn-hero">
+        <h1>Reading a volatility surface like a vol trader</h1>
+        <p class="lede">An option price is a bet on how much an asset will move, not which way it will move. This guide explains how desks read that bet: implied versus realized volatility, the smile, the term structure, the risk-neutral distribution, and every Greek. Each chart on this page is live and uses the same pricing code as the <a href="index.html#/">board</a> (<code>greeks.js</code>).</p>
+      </header>
+
+      <!-- ===================================================== START -->
+      <section id="start" class="lsec">
+        <h2>Start here</h2>
+        <p>The board compares two markets for each name:</p>
+        <ul>
+          <li><b>Hyperliquid perpetuals</b>: these trade 24/7, and their prices are the reference used across the site. That includes crypto (BTC, ETH, HYPE, SOL) and the builder-deployed <code>xyz:</code> perps on US stocks and commodities (MU, SNDK, NVDA, GOLD, …).</li>
+          <li><b>Listed options</b>: Deribit for crypto, and CBOE (15-minute delayed quotes) for US equities and ETF proxies (GLD for gold, SLV for silver, USO for crude, SPY and QQQ for the indices).</li>
+        </ul>
+        <p>From each option chain we back out implied vols and fit a smooth smile per expiry. Stacking the smiles gives the <b>surface</b>, and from the surface we read the market's expected move, its tail fears, its event calendar and its probability distribution. Every strike is also mapped into Hyperliquid price terms, so you can ask what the options market implies for the perp you actually trade.</p>
+        <div class="callout"><b>How to use this page.</b> Read top to bottom the first time. After that, the <span class="kbd">?</span> buttons on the board jump straight to the matching section here. Every chart responds to its sliders; drag them and watch which way things move. That builds intuition faster than formulas.</div>
+      </section>
+
+      <!-- ===================================================== IV -->
+      <section id="implied-vol" class="lsec">
+        <h2>Implied volatility is the price</h2>
+        <p>Option prices are awkward to compare: a $500 BTC call and a $2 MU call can be equally "expensive". So traders quote options in <b>implied volatility</b> (IV). IV is the single number \(\sigma\) that, plugged into Black–Scholes, reproduces the market price. The model is just a translator between dollars and a common unit: annualized percent standard deviation of log returns.</p>
+        <p>Two conversions you will use constantly:</p>
+        <ul>
+          <li><b>Daily move</b>: \(\sigma_{\text{day}} \approx \sigma/\sqrt{365}\) for assets that trade every day (crypto, Hyperliquid perps), or \(\sigma/\sqrt{252}\) if you think in trading days. A 60% vol is about \(60/19.1 \approx 3.1\%\) per calendar day.</li>
+          <li><b>ATM straddle</b>: an at-the-money forward straddle costs \(\approx 0.8\,F\sigma\sqrt T\), and one ATM call costs \(\approx 0.4\,F\sigma\sqrt T\). The 0.8 is \(\sqrt{2/\pi}\), the mean absolute value of a standard normal. So the straddle price, divided by the forward, is the market's <b>expected absolute move</b> to expiry.</li>
+        </ul>
+        <p>On the board, <b>ATM 30d</b> is the at-the-money vol interpolated (in total variance, see below) to a constant 30-day maturity. Every asset then gets an apples-to-apples headline vol, whatever its listed expiries. Each expiry's ATM, 25&Delta; and 10&Delta; vols are read off the quotes where quotes bracket them: if the fitted SVI curve strays from the quoted value by more than a small tolerance (at most half the bid/ask), it is pulled back to the quotes. Elsewhere they come from the fit. The smile panel shows both the SVI ATM and the market ATM (&plusmn; half the bid/ask).</p>
+        <div class="widget" data-widget="volprice"></div>
+        <p class="caption">Price of an ATM call (spot = strike = 100, zero rates) as a function of implied vol. The relationship is nearly linear near the money, which is why vega is such a stable risk measure for ATM options. Type a price below the chart to invert it: that is exactly what the pipeline does for every quote (Brent root-finding plus a Newton polish).</p>
+      </section>
+
+      <!-- ===================================================== REALIZED -->
+      <section id="realized" class="lsec">
+        <h2>Realized volatility</h2>
+        <p>Implied vol is a forecast that comes with a price tag. <b>Realized vol</b> (RV) is what the asset actually delivered. We compute it from Hyperliquid candles in calendar days (annualized with \(\sqrt{365}\)), so it is directly comparable to ACT/365 implied vol:</p>
+        <div class="formula">\[ \sigma_{cc} = \sqrt{\frac{365}{n}\sum_{i=1}^{n} r_i^{2}},\qquad r_i=\ln\frac{C_i}{C_{i-1}} \]</div>
+        <p>There is no \(\bar r\) and no \(n-1\): the mean daily return is taken to be zero. That is the convention of variance swaps and of most vol desks. Over 30 days a sample mean is mostly noise, and subtracting it would remove part of a genuine trend move from the vol. The usual textbook form \(\sqrt{\tfrac{365}{n-1}\sum(r_i-\bar r)^2}\) gives about the same number on a typical window (dividing by \(n-1\) offsets the variance removed with the mean). The two part ways only when the window trended strongly, and then the zero-mean number is the larger one.</p>
+        <p>Close-to-close ignores what happened during the day. <b>Range estimators</b> use highs and lows and are statistically more efficient (they need fewer days for the same precision), but they react more to jumps and to thin, gappy trading:</p>
+        <div class="formula">\[ \sigma^2_{\text{Parkinson}}=\frac{365}{4n\ln 2}\sum\ln^2\frac{H_i}{L_i} \]</div>
+        <div class="formula">\[ \sigma^2_{\text{GK}}=\frac{365}{n}\sum\left[\tfrac12\ln^2\frac{H_i}{L_i}-(2\ln2-1)\ln^2\frac{C_i}{O_i}\right] \]</div>
+        <div class="formula">\[ \sigma^2_{\text{RS}}=\frac{365}{n}\sum\left[\ln\frac{H_i}{C_i}\ln\frac{H_i}{O_i}+\ln\frac{L_i}{C_i}\ln\frac{L_i}{O_i}\right] \]</div>
+        <div class="formula">\[ \sigma^2_{\text{YZ}}=\sigma^2_{o}+k\,\sigma^2_{c}+(1-k)\,\sigma^2_{\text{RS}} \]</div>
+        <p>Rogers–Satchell handles drift; Yang–Zhang adds overnight (open-vs-previous-close) variance \(\sigma_o^2\) and open-to-close variance \(\sigma_c^2\), with \(k = 0.34/(1.34 + \frac{n+1}{n-1})\).</p>
+        <p>The <b>vol cone</b> on each asset page shows, for 7/10/30/60/90-day windows, the minimum, quartiles and maximum of rolling realized vol over the available history. Today's realized and today's implied for the same horizon are plotted on top. If implied sits near the top of the cone, options are expensive relative to history. If it sits near the bottom, they are cheap, unless something is about to change.</p>
+        <div class="callout warn"><b>Equity perps on weekends.</b> The <code>xyz:</code> stock perps trade on Saturday and Sunday with little volume and little news, so calendar-day RV is diluted by quiet weekend days. That is still the right comparison with ACT/365 implied vol, but keep it in mind when RV looks low. Listing histories can also be short; each page shows how many days went into the numbers.</div>
+      </section>
+
+      <!-- ===================================================== VRP -->
+      <section id="vrp" class="lsec">
+        <h2>Variance risk premium (VRP)</h2>
+        <p>On the board, <b>VRP = ATM 30d implied − 30d realized</b>, in vol points. Across most assets and most of history, implied vol is above subsequently realized vol. Option buyers pay for insurance, and option sellers want compensation for the occasional crash that wipes out months of collected premium. A positive VRP is therefore normal; the question is how large.</p>
+        <ul>
+          <li><b>Large positive</b>: options are rich versus recent movement. Either the market expects the future to be wilder than the past (an event, a regime change), or insurance demand is elevated.</li>
+          <li><b>Near zero or negative</b>: the asset has been moving more than options imply. This is often the case right after a shock, when realized vol spikes and implied lags. Also look at it before scheduled events, where backward-looking RV misses what is coming.</li>
+        </ul>
+        <p>Careful: this compares an <i>ex-ante</i> forward-looking number with an <i>ex-post</i> backward-looking one. The clean trade is "implied now versus realized over the <i>next</i> 30 days", which you only know in 30 days.</p>
+      </section>
+
+      <!-- ===================================================== SMILE / SKEW -->
+      <section id="smile" class="lsec">
+        <h2>Smile and skew: what the market fears</h2>
+        <p>If Black–Scholes were literally true, every strike would have the same implied vol. Instead, implied vol varies with strike, and the shape is the market's opinion about the <b>shape of the distribution</b>, not just its width.</p>
+        <ul>
+          <li><b>Smile / curvature</b> (measured by the <b>25Δ butterfly</b>: \(\text{BF}_{25}=\tfrac12(\sigma_{25c}+\sigma_{25p})-\sigma_{\text{ATM}}\)): both wings richer than the center means fat tails, i.e. jumps are more likely than a normal distribution allows.</li>
+          <li id="skew"><b>Skew / tilt</b> (measured by the <b>25Δ risk reversal</b>: \(\text{RR}_{25}=\sigma_{25c}-\sigma_{25p}\)). Negative means puts are bid over calls (downside fear); positive means calls are bid over puts (upside chase, squeeze demand).</li>
+        </ul>
+        <div class="widget" data-widget="smiles"></div>
+        <p class="caption">Stylized 30-day smiles relative to their ATM vol, on a standardized x-axis (number of ATM standard deviations), so the shapes are comparable across very different vol levels.</p>
+        <h3>Why the smile has the shape it has</h3>
+        <ul>
+          <li><b>Equity indices: crash-o-phobia.</b> Since the 1987 crash, index puts have traded at a persistent premium. Stocks tend to fall fast and rise slowly. When they fall, leverage rises and vol rises (the "leverage effect"). And institutions structurally buy puts to protect portfolios while overwriting calls for yield. The result is a steep negative skew and a call wing that barely smiles. S&amp;P 500 RR25 of −5 to −8 vol points is normal.</li>
+          <li><b>Single stocks:</b> negative skew too, but flatter than indices, with more curvature (idiosyncratic jumps both ways). Into <b>earnings</b> the near expiry gets much richer, and a takeover-target or meme name can even show call skew.</li>
+          <li><b>Crypto: a two-sided smile.</b> BTC and ETH have fat tails both ways. In sell-offs, put skew dominates (liquidations cascade downward). In bull runs, call skew appears: traders chase upside with cheap OTM calls, and dealers who sold them must buy back vol as spot rallies. Through much of a strong uptrend BTC risk reversals can be <i>positive</i>. Altcoins such as HYPE and SOL usually have wider wings than BTC.</li>
+          <li><b>Gold (and sometimes silver): call skew.</b> Gold is bought as a hedge against crises, so in stress it tends to rally, not crash. In bull markets the gold smile often tilts toward calls (positive RR), the opposite of equities.</li>
+          <li><b>Crude oil:</b> both supply shocks (spikes) and demand collapses (crashes) matter. The sign of the skew flips with the regime.</li>
+        </ul>
+        <div class="callout"><b>Rule of thumb.</b> RR tells you which way the market is scared. BF tells you how scared it is of a big move in either direction. Read them together with ATM: rising ATM with more negative RR is classic "risk-off"; rising ATM with positive RR is a melt-up or squeeze.</div>
+      </section>
+
+      <!-- ===================================================== TERM -->
+      <section id="term-structure" class="lsec">
+        <h2>Term structure, events and the implied move</h2>
+        <p>Plot ATM vol against expiry and you get the <b>term structure</b>. The natural quantity is <b>total implied variance</b> \(w(T)=\sigma_{\text{ATM}}^2(T)\,T\), because variance adds over time. Between two expiries, the <b>forward vol</b> is the vol the market prices for that window alone:</p>
+        <div class="formula">\[ \sigma_{\text{fwd}}(T_1,T_2)=\sqrt{\frac{w(T_2)-w(T_1)}{T_2-T_1}} \]</div>
+        <ul>
+          <li><b>Contango</b> (upward-sloping: front below back) is the calm, normal state. Mean reversion says vol will drift back up, and longer options carry more uncertainty about the regime.</li>
+          <li><b>Backwardation</b> (front above back) means stress <i>now</i>: the market expects the turbulence to fade. Sharp inversions often mark local panic.</li>
+          <li>Total variance must not decrease with maturity. If \(w(T_2)\lt w(T_1)\), the forward vol is imaginary and there is a <b>calendar arbitrage</b> (buy the longer option, sell the shorter). The pipeline flags it.</li>
+        </ul>
+
+        <h3 id="events">Events and earnings kinks</h3>
+        <p>A scheduled event (earnings, a CPI print, a token unlock, an FOMC meeting) adds a lump of variance on one day. Model it as base vol plus a jump:</p>
+        <div class="formula">\[ \sigma^2_{\text{ATM}}(T)\,T \;=\; \sigma^2_{\text{base}}\,T \;+\; \mathbf{1}_{\{T\gt t_e\}}\,e^2 \]</div>
+        <p>Expiries just after the event carry the whole jump \(e^2\) spread over a short \(T\), so their vol is very high. The kink shows up as a spike in forward vol for the window that contains the event. The pipeline flags a window when its forward vol exceeds 1.5× the median of its neighbours. It then backs out the <b>implied event move</b> \(e=\sqrt{\max(0,\,\Delta w-\sigma^2_{\text{base}}\Delta T)}\) as a 1-sd percent move. Try it: an 8% earnings move on a 55%-vol stock lifts the first post-earnings expiry (5.5 days out) to about 85% vol, and the forward vol of the window containing the event to about 120%.</p>
+        <div class="widget" data-widget="event"></div>
+
+        <h3 id="implied-move">The implied move</h3>
+        <p>The <b>implied move</b> to an expiry is the ATM straddle divided by the discounted forward, \(2\,(2N(\sigma\sqrt T/2)-1)\approx 0.8\,\sigma\sqrt T\): the market's expected <i>absolute</i> move. A one-standard-deviation move \(\sigma\sqrt T\) is about 1.25&times; larger. The asset page's front move uses the first expiry at least 2 days out. The board's <b>Move 7d</b> column interpolates the ATM term structure (in total variance) to a constant 7 days, so assets with different expiry calendars compare fairly. For an event expiry, it tells you what the options market thinks earnings are worth. If the stock moves less than the implied move, straddle buyers lose; if more, they win (before hedging).</p>
+        <div class="callout"><b>Rule of thumb.</b> Contango with a smooth forward curve = calm, efficient market. A single spiking forward-vol window = event. Backwardation = stress. The difference between front and 3-month ATM vol is one of the best one-number summaries of a vol market's mood.</div>
+      </section>
+
+      <!-- ===================================================== SURFACE -->
+      <section id="reading-surface" class="lsec">
+        <h2>Reading the 3-D surface</h2>
+        <p>The surface stacks every expiry's fitted smile: strike (or delta) across, days to expiry in depth, implied vol up. What to look for:</p>
+        <ol>
+          <li><b>The floor</b>: the ATM valley. Its height across maturities is the term structure.</li>
+          <li><b>The walls</b>: the wings. A tall left wall (puts, low strikes) is put skew; a tall right wall is call skew. In the delta view every expiry spans the same 5&Delta;-put to 5&Delta;-call range, so wall heights compare directly across maturities: the front usually has the most curvature per unit of delta. In moneyness (K/F) the long expiries cover far more strikes, so their walls can look taller even when their smiles are flatter.</li>
+          <li><b>Ridges across the depth axis</b> at one maturity: an event. On MU you can see the earnings expiry as a ridge across all strikes.</li>
+          <li><b>Smoothness</b>: a real surface is smooth. Kinks or folds point to stale quotes, a bad fit or an arbitrage.</li>
+        </ol>
+        <p>The surface opens in the <b>delta view</b>: one regular grid from the 5&Delta; put to the 5&Delta; call for every expiry, which shows skew, term structure and event ridges at once. The <b>moneyness view</b> (K/F) draws each expiry's SVI curve over &plusmn;2.5 standard deviations (\(\sigma_{\text{ATM}}\sqrt T\)) around its forward, so short expiries are narrow and long ones wide. That window is <i>not</i> the quoted range: in a typical build about half the rows reach past the lowest or highest quoted strike, more often on the call side. The two dashed lines on the surface (in both views) mark each expiry's lowest and highest quoted strike. Outside them you are looking at the SVI curve extrapolated, and extrapolated wings can look dramatic while meaning nothing. Choose "Quoted strikes" to clip every row to the strikes that trade, or "Data range" for the pipeline's common grid. Tick "Show quotes" to see the market points the surface was fitted to.</p>
+      </section>
+
+      <!-- ===================================================== AXES -->
+      <section id="axes" class="lsec">
+        <h2>Log-moneyness vs delta: choosing the x-axis</h2>
+        <p>Raw strikes are not comparable across expiries: a strike 10% out of the money is far for a 1-day option and nothing special for a 1-year option. Two standard fixes:</p>
+        <ul>
+          <li><b>Log-moneyness</b> \(k=\ln(K/F)\), measured against the <i>forward</i> of that expiry (not spot). This is the natural variable for SVI and for densities. The board's moneyness axis shows \(K/F=e^{k}\).</li>
+          <li><b>Delta</b>: the forward call delta \(N(d_1)\) (put delta = call delta − 1). Delta automatically scales distance by \(\sigma\sqrt T\), so "25Δ" means the same thing at every maturity and every vol level. That is why desks quote RR and BF in delta. A 25Δ put is about 0.67 standard deviations below the forward.</li>
+        </ul>
+        <div class="formula">\[ k \;=\; -\,\sigma\sqrt T\,N^{-1}(\Delta_c) \;+\; \tfrac12\sigma^2 T \qquad\text{(strike from forward call delta)} \]</div>
+        <div class="widget" data-widget="deltaaxis"></div>
+        <p class="caption">Strikes corresponding to standard deltas. Raise vol or time and the same delta moves further from the forward in strike space, while its distance measured in \(\sigma\sqrt T\) units barely changes.</p>
+        <p>On each asset page the smile x-axis can also show <b>HL strike</b>: the venue strike multiplied by the frame ratio (see <a href="#frames">frames</a>), i.e. where that option's strike sits in Hyperliquid price terms.</p>
+      </section>
+
+      <!-- ===================================================== SVI -->
+      <section id="svi" class="lsec">
+        <h2>SVI and no-arbitrage, in plain words</h2>
+        <p>Market quotes are noisy: discrete strikes, wide bid-ask spreads, stale prints. We fit each expiry with Gatheral's <b>raw SVI</b> ("stochastic volatility inspired") parametrization of total variance \(w(k)=\sigma^2(k)\,T\):</p>
+        <div class="formula">\[ w(k) \;=\; a + b\left(\rho\,(k-m) + \sqrt{(k-m)^2+\sigma^2}\right) \]</div>
+        <ul>
+          <li>\(a\) sets the overall level, \(b\) the slope of the wings, \(\rho\in(-1,1)\) the asymmetry (negative = put skew), \(m\) shifts the smile left/right, and \(\sigma\) controls how rounded the bottom is.</li>
+          <li>For large \(|k|\) the smile becomes a straight line in total variance, with slopes \(b(1\pm\rho)\). Lee's moment formula says these slopes must be \(\le 2\).</li>
+          <li>The fit weights each quote by \(1/\max(\text{ask IV}-\text{bid IV},\,0.5\text{ vol pt})\), so tight markets matter more than wide ones.</li>
+        </ul>
+        <h3>The two no-arbitrage conditions</h3>
+        <ul>
+          <li><b>No butterfly arbitrage (within an expiry).</b> A butterfly (long K−h, short 2×K, long K+h) can never pay less than zero, so its price cannot be negative. Equivalently, the implied probability density must be non-negative everywhere. For SVI this is Gatheral's \(g(k)\ge 0\):
+            <div class="formula">\[ g(k)=\left(1-\frac{k\,w'}{2w}\right)^2-\frac{w'^2}{4}\left(\frac1w+\frac14\right)+\frac{w''}{2}\;\ge\;0 \]</div></li>
+          <li><b>No calendar arbitrage (across expiries).</b> Total variance at a fixed log-moneyness must not decrease with maturity: \(\partial_T w(k,T)\ge0\). Otherwise you could buy the longer option and sell the shorter for a credit.</li>
+        </ul>
+        <div class="widget" data-widget="svi"></div>
+        <p class="caption">Drag the SVI parameters. Left: the smile. Right: the implied risk-neutral density of \(k\). When \(g(k)\) turns negative (red), the density goes negative, an impossible probability, and some butterfly would pay you to own it. Try large \(b\) with a small \(\sigma\), or \(|\rho|\to1\).</p>
+      </section>
+
+      <!-- ===================================================== DENSITY -->
+      <section id="density" class="lsec">
+        <h2>The risk-neutral density, and what "25% chance" means</h2>
+        <p>Breeden and Litzenberger (1978): the second derivative of call prices with respect to strike is the discounted risk-neutral density of the price at expiry. The first derivative gives the cumulative probability:</p>
+        <div class="formula">\[ q(K)=e^{rT}\frac{\partial^2 C}{\partial K^2},\qquad \mathbb Q(S_T\lt K)=1+e^{rT}\frac{\partial C}{\partial K} \]</div>
+        <p>Each asset page shows this density per expiry, from the SVI fit, in Hyperliquid price terms (venue strikes &times; the frame ratio) by default, with a toggle to the venue's own price axis. It also shows a table of probabilities of finishing above or below levels around the current HL price. Skew shows up as a fat left tail and a thinner right tail compared with the lognormal of the same ATM vol.</p>
+        <div class="widget" data-widget="density"></div>
+        <p class="caption">The density implied by a skewed smile versus a flat-vol lognormal with the same ATM vol. More put wing lifts the left tail and shifts mass to just above the forward (the mean is pinned to the forward). Probabilities come from the call-price slope.</p>
+        <h3>Risk-neutral is not real-world</h3>
+        <p>"The options market prices a 25% chance BTC finishes below 40,000" is a statement about <b>prices</b>, under the risk-neutral measure \(\mathbb Q\): the probabilities that make discounted expected payoffs equal market prices. They embed risk premia. Insurance against crashes is expensive because crashes happen when everyone is poorer, so downside probabilities under \(\mathbb Q\) are typically <i>higher</i> than real-world frequencies, and upside probabilities lower. Read the density as "what the market charges for each outcome". It is not a forecast. The "touch" probabilities shown use the reflection-principle approximation \(\mathbb Q(\text{touch})\approx 2\,\mathbb Q(\text{finish beyond})\).</p>
+      </section>
+
+      <!-- ===================================================== BSM + GREEKS -->
+      <section id="bsm" class="lsec">
+        <h2>The model and the Greeks</h2>
+        <p>All Greeks on this site come from the <b>generalized Black–Scholes–Merton</b> model with a cost-of-carry \(b\) (Haug's notation). One formula covers every underlying:</p>
+        <div class="formula">\[ V = w\left[S e^{(b-r)T}N(w\,d_1) - K e^{-rT}N(w\,d_2)\right] \]</div>
+        <div class="formula">\[ d_{1,2}=\frac{\ln(S/K)+(b\pm\frac12\sigma^2)T}{\sigma\sqrt T},\qquad d_2=d_1-\sigma\sqrt T \]</div>
+        <p>with \(w=+1\) for a call, \(w=-1\) for a put, \(N\) the standard normal CDF and \(n\) its density. The carry \(b\) selects the flavour:</p>
+        <div class="table-wrap"><table class="data compact">
+          <thead><tr><th class="left">Underlying</th><th class="left">Carry b</th><th class="left">Used here for</th></tr></thead>
+          <tbody>
+            <tr><td class="left">Stock, no dividends (Black–Scholes 1973)</td><td class="left">\(b=r\)</td><td class="left">US equities via the implied forward</td></tr>
+            <tr><td class="left">Stock with dividend yield q (Merton 1973)</td><td class="left">\(b=r-q\)</td><td class="left">ETFs (SPY, QQQ, GLD, …)</td></tr>
+            <tr><td class="left">Future / forward (Black 1976)</td><td class="left">\(b=0\), \(S=F\)</td><td class="left">crypto options on Deribit (priced off the per-expiry forward)</td></tr>
+            <tr><td class="left">FX (Garman–Kohlhagen)</td><td class="left">\(b=r-r_f\)</td><td class="left">funding-implied carry for perps</td></tr>
+          </tbody>
+        </table></div>
+        <p>For the live Greeks on the board we price off the Hyperliquid mid with \(r=-\ln(\text{df})/T\) and \(b=\ln(F/S)/T\), so the model forward matches the venue's forward exactly. \(t\) is calendar time and \(T\) is time to expiry, so \(\partial/\partial t=-\partial/\partial T\).</p>
+        <h3>Units and signs</h3>
+        <p>Internally (and in the JSON files) vega is per 1.00 of vol and theta per year. On screen we use trader units: vega per vol point, theta per calendar day, rho per 1% rate move.</p>
+        <div class="table-wrap"><table class="data compact greeks-sum">
+          <thead><tr><th class="left">Greek</th><th class="left">Definition</th><th class="left">Display unit</th><th>Long call</th><th>Long put</th></tr></thead>
+          <tbody>
+            <tr><td class="left"><a href="#g-delta">Delta</a></td><td class="left">\(\partial V/\partial S\)</td><td class="left">per $1 of spot</td><td>+ (0 to 1)</td><td>− (−1 to 0)</td></tr>
+            <tr><td class="left"><a href="#g-gamma">Gamma</a></td><td class="left">\(\partial^2 V/\partial S^2\)</td><td class="left">delta per $1</td><td>+</td><td>+ (same)</td></tr>
+            <tr><td class="left"><a href="#g-vega">Vega</a></td><td class="left">\(\partial V/\partial\sigma\)</td><td class="left">$ per vol point</td><td>+</td><td>+ (same)</td></tr>
+            <tr><td class="left"><a href="#g-theta">Theta</a></td><td class="left">\(\partial V/\partial t\)</td><td class="left">$ per day</td><td>− (usually)</td><td>− (usually)</td></tr>
+            <tr><td class="left"><a href="#g-rho">Rho</a></td><td class="left">\(\partial V/\partial r\), b moves with r</td><td class="left">$ per 1% rate</td><td>+</td><td>−</td></tr>
+            <tr><td class="left"><a href="#g-vanna">Vanna</a></td><td class="left">\(\partial^2 V/\partial S\,\partial\sigma\)</td><td class="left">delta per vol pt</td><td colspan="2">same for both: + for strikes above ~forward, − below</td></tr>
+            <tr><td class="left"><a href="#g-volga">Volga</a></td><td class="left">\(\partial^2 V/\partial\sigma^2\)</td><td class="left">vega per vol pt</td><td colspan="2">same for both: ≈ 0 at the money, + in the wings</td></tr>
+            <tr><td class="left"><a href="#g-charm">Charm</a></td><td class="left">\(\partial\Delta/\partial t\)</td><td class="left">delta per day</td><td>OTM −, ITM +</td><td>OTM +, ITM −</td></tr>
+            <tr><td class="left"><a href="#g-veta">Veta</a></td><td class="left">\(\partial\mathcal V/\partial t\)</td><td class="left">vega per day</td><td colspan="2">same for both, almost always −</td></tr>
+            <tr><td class="left"><a href="#g-speed">Speed</a></td><td class="left">\(\partial\Gamma/\partial S\)</td><td class="left">gamma per $1</td><td colspan="2">same for both: + below the gamma peak, − above</td></tr>
+            <tr><td class="left"><a href="#g-zomma">Zomma</a></td><td class="left">\(\partial\Gamma/\partial\sigma\)</td><td class="left">gamma per vol pt</td><td colspan="2">same for both: − near ATM, + in the wings</td></tr>
+            <tr><td class="left"><a href="#g-color">Color</a></td><td class="left">\(\partial\Gamma/\partial t\)</td><td class="left">gamma per day</td><td colspan="2">same for both: + near ATM, − in the wings</td></tr>
+            <tr><td class="left"><a href="#g-ultima">Ultima</a></td><td class="left">\(\partial^3 V/\partial\sigma^3\)</td><td class="left">volga per vol pt</td><td colspan="2">same for both; sign changes across strikes</td></tr>
+            <tr><td class="left"><a href="#g-dual">Dual delta</a></td><td class="left">\(\partial V/\partial K\)</td><td class="left">$ per $1 of strike</td><td>−</td><td>+</td></tr>
+            <tr><td class="left"><a href="#g-dual">Dual gamma</a></td><td class="left">\(\partial^2 V/\partial K^2\)</td><td class="left">per $1² of strike</td><td>+</td><td>+ (same)</td></tr>
+            <tr><td class="left"><a href="#g-elasticity">Elasticity</a></td><td class="left">\(\Delta\,S/V\)</td><td class="left">% per 1% of spot</td><td>+ (≥ 1)</td><td>−</td></tr>
+            <tr><td class="left"><a href="#g-prob">P(ITM)</a></td><td class="left">\(N(w\,d_2)\)</td><td class="left">%</td><td colspan="2">risk-neutral probability of finishing in the money</td></tr>
+          </tbody>
+        </table></div>
+        <p class="caption">Short positions flip every sign. "Same" means the call and the put at the same strike and expiry have identical values, a consequence of put-call parity (the difference between a call and a put is a forward, which has no gamma, vega or higher-order risk).</p>
+        <p>Every chart below plots one Greek against spot for a call and a put. Defaults are strike 100, 50% vol and 30 days. Use the sliders to see how each Greek reshapes as time passes or vol changes. Toggle rates to see the carry terms appear.</p>
+
+        <!-- Delta -->
+        <section id="g-delta" class="greek">
+          <h3>Delta \(\Delta\): directional exposure</h3>
+          <div class="formula">\[ \Delta=\frac{\partial V}{\partial S}=w\,e^{(b-r)T}N(w\,d_1) \]</div>
+          <p><b>Intuition.</b> How many units of the underlying the option behaves like right now. A 0.30-delta call gains about $0.30 per $1 rise in spot. Delta is also the hedge ratio: to be flat, short \(\Delta\) units of the perp per long call.</p>
+          <p class="rule"><b>Rule of thumb.</b> Delta is roughly the market's probability of finishing in the money. Strictly it is \(N(d_1)\), not \(N(d_2)\); the gap grows with \(\sigma\sqrt T\). Desks name strikes by delta: "the 25-delta put".</p>
+          <div class="widget" data-widget="greek" data-greek="delta"></div>
+        </section>
+
+        <!-- Gamma -->
+        <section id="g-gamma" class="greek">
+          <h3>Gamma \(\Gamma\): how fast delta changes</h3>
+          <div class="formula">\[ \Gamma=\frac{\partial^2 V}{\partial S^2}=\frac{e^{(b-r)T}\,n(d_1)}{S\,\sigma\sqrt T} \]</div>
+          <p><b>Intuition.</b> Long gamma means you get longer as the market rises and shorter as it falls, so you automatically buy low and sell high when you re-hedge. Gamma is the convexity you pay theta for. It peaks at the money and explodes as expiry approaches: a 1-day ATM option has \(\sqrt{30}\approx5.5\times\) the gamma of a 30-day one.</p>
+          <p class="rule"><b>Rule of thumb.</b> Dollar gamma \(\tfrac12\Gamma S^2\times(1\%)^2\) is the P&amp;L from a 1% move. Short-dated options are gamma trades; long-dated options are vega trades.</p>
+          <div class="widget" data-widget="greek" data-greek="gamma"></div>
+        </section>
+
+        <!-- Vega -->
+        <section id="g-vega" class="greek">
+          <h3>Vega \(\mathcal V\): exposure to implied vol</h3>
+          <div class="formula">\[ \mathcal V=\frac{\partial V}{\partial\sigma}=S\,e^{(b-r)T}\,n(d_1)\sqrt T \]</div>
+          <p><b>Intuition.</b> The dollars you make per vol point increase in implied vol. Vega is largest at the money and grows like \(\sqrt T\): long-dated options carry far more vega per option. Calls and puts at the same strike have identical vega.</p>
+          <p class="rule"><b>Rule of thumb.</b> ATM vega ≈ \(0.4\,S\sqrt T/100\) per vol point. If you buy vol at 60 and it marks to 65, you make 5 × vega, regardless of what spot did (to first order).</p>
+          <div class="widget" data-widget="greek" data-greek="vega"></div>
+        </section>
+
+        <!-- Theta -->
+        <section id="g-theta" class="greek">
+          <h3>Theta \(\Theta\): time decay</h3>
+          <div class="formula">\[ \begin{aligned}\Theta=\frac{\partial V}{\partial t}=&-\frac{S e^{(b-r)T}n(d_1)\,\sigma}{2\sqrt T}\\ &-w\,(b-r)\,S e^{(b-r)T}N(w d_1)-w\,rK e^{-rT}N(w d_2)\end{aligned} \]</div>
+          <p><b>Intuition.</b> What the option loses per day if nothing moves. The first term, the vol decay, dominates. It is the rent paid for gamma and grows like \(1/\sqrt T\) into expiry. The carry terms matter for deep in-the-money options when rates are high: a deep ITM European put on a stock can have <i>positive</i> theta.</p>
+          <p class="rule"><b>Rule of thumb.</b> With zero rates, an ATM straddle loses about (straddle price)/(2 × days to expiry) per day. A 30-day straddle bleeds roughly 1/60 of its value on day one, and more each day after. Theta is not a cost if the market moves enough; see <a href="#theta-gamma">theta vs gamma</a>.</p>
+          <div class="widget" data-widget="greek" data-greek="theta"></div>
+        </section>
+
+        <!-- Rho -->
+        <section id="g-rho" class="greek">
+          <h3>Rho \(\rho\): rates</h3>
+          <div class="formula">\[ \rho=\frac{\partial V}{\partial r}\Big|_{\,b-r\ \text{fixed}}=w\,K\,T\,e^{-rT}N(w\,d_2) \]</div>
+          <p><b>Intuition.</b> Higher rates raise the forward (a call is a deferred purchase, so it gains; a put loses). We hold \(b-r\) fixed, i.e. the forward moves with rates, which is the stock-option convention. For crypto options priced off a traded forward, what matters is the forward itself, and Hyperliquid funding is the closest analogue to a "rate" (see <a href="#perps">perps vs options</a>).</p>
+          <p class="rule"><b>Rule of thumb.</b> Rho only matters for long-dated, in-the-money options. Under a year and near the money it is a rounding error next to vega.</p>
+          <div class="widget" data-widget="greek" data-greek="rho"></div>
+        </section>
+
+        <!-- Vanna -->
+        <section id="g-vanna" class="greek">
+          <h3>Vanna: delta's sensitivity to vol (and vega's to spot)</h3>
+          <div class="formula">\[ \text{Vanna}=\frac{\partial^2 V}{\partial S\,\partial\sigma}=\frac{\partial\Delta}{\partial\sigma}=\frac{\partial\mathcal V}{\partial S} \]</div>
+          <div class="formula">\[ \text{Vanna}=-\,e^{(b-r)T}\,n(d_1)\,\frac{d_2}{\sigma} \]</div>
+          <p><b>Intuition.</b> If vol rises, OTM options get more delta (they are more likely to finish in the money), so vanna is positive for strikes above the forward and negative below. Equivalently, it tells you how your vega changes when spot moves. Vanna is what a risk reversal is made of. It is why dealers short downside puts must sell into a sell-off as vol rises: their deltas grow just as the market falls.</p>
+          <p class="rule"><b>Rule of thumb.</b> Long 25Δ RR (long call, short put) = long vanna, roughly vega-neutral. The RR quote is the price of that vanna.</p>
+          <div class="widget" data-widget="greek" data-greek="vanna"></div>
+        </section>
+
+        <!-- Volga -->
+        <section id="g-volga" class="greek">
+          <h3>Volga (vomma): convexity in vol</h3>
+          <div class="formula">\[ \text{Volga}=\frac{\partial^2 V}{\partial\sigma^2}=\frac{\partial\mathcal V}{\partial\sigma}=\mathcal V\,\frac{d_1 d_2}{\sigma} \]</div>
+          <p><b>Intuition.</b> Gamma for vol: long volga means your vega grows when vol rises and shrinks when it falls. ATM options have almost none (their price is nearly linear in vol, as the first chart on this page showed). OTM wings have a lot, because a vol spike turns them from lottery tickets into real options.</p>
+          <p class="rule"><b>Rule of thumb.</b> A vega-neutral 25Δ butterfly (long strangle, short ATM straddle) is pure volga. The BF quote is the price of vol-of-vol.</p>
+          <div class="widget" data-widget="greek" data-greek="volga"></div>
+        </section>
+
+        <!-- Charm -->
+        <section id="g-charm" class="greek">
+          <h3>Charm: delta decay</h3>
+          <div class="formula">\[ \begin{aligned}\text{Charm}=\frac{\partial\Delta}{\partial t}=-\,e^{(b-r)T}\Big[&\,n(d_1)\left(\frac{b}{\sigma\sqrt T}-\frac{d_2}{2T}\right)\\ &+w\,(b-r)\,N(w d_1)\Big]\end{aligned} \]</div>
+          <p><b>Intuition.</b> With nothing else changing, time pushes every option toward its terminal delta: OTM options toward 0 and ITM options toward ±1. A delta-hedged book drifts unhedged overnight and over weekends purely from charm. It speeds up sharply in the last days before expiry.</p>
+          <p class="rule"><b>Rule of thumb.</b> Before a weekend or holiday, multiply charm by the days that will pass to see the delta you will wake up with. Big open interest in near-dated OTM options means charm-driven dealer flows into expiry.</p>
+          <div class="widget" data-widget="greek" data-greek="charm"></div>
+        </section>
+
+        <!-- Veta -->
+        <section id="g-veta" class="greek">
+          <h3>Veta: vega decay</h3>
+          <div class="formula">\[ \text{Veta}=\frac{\partial\mathcal V}{\partial t}=\mathcal V\left(r-b+\frac{b\,d_1}{\sigma\sqrt T}-\frac{1+d_1d_2}{2T}\right) \]</div>
+          <p><b>Intuition.</b> Vega shrinks as time passes (it scales like \(\sqrt T\)). A long-vol position held through time loses vega exposure even if nothing moves, so a vol view must be re-sized over time.</p>
+          <p class="rule"><b>Rule of thumb.</b> For ATM options, vega falls by about \(1/(2T)\) of itself per year of time passing, i.e. roughly half a percent of its value per day for a 3-month option.</p>
+          <div class="widget" data-widget="greek" data-greek="veta"></div>
+        </section>
+
+        <!-- Speed -->
+        <section id="g-speed" class="greek">
+          <h3>Speed: how gamma changes with spot</h3>
+          <div class="formula">\[ \text{Speed}=\frac{\partial\Gamma}{\partial S}=-\frac{\Gamma}{S}\left(1+\frac{d_1}{\sigma\sqrt T}\right) \]</div>
+          <p><b>Intuition.</b> Gamma is a hump around the strike (slightly below it, at \(d_1=-\sigma\sqrt T\)). Speed is its slope: positive below the peak, negative above. It tells you how quickly your convexity disappears as spot runs away from your strikes, which is crucial for short-dated books where the hump is narrow.</p>
+          <p class="rule"><b>Rule of thumb.</b> When spot moves, your gamma estimate is stale by speed × move. For a 1-day ATM option at 30% vol, a 2% move cuts gamma by more than half.</p>
+          <div class="widget" data-widget="greek" data-greek="speed"></div>
+        </section>
+
+        <!-- Zomma -->
+        <section id="g-zomma" class="greek">
+          <h3>Zomma: how gamma changes with vol</h3>
+          <div class="formula">\[ \text{Zomma}=\frac{\partial\Gamma}{\partial\sigma}=\Gamma\,\frac{d_1d_2-1}{\sigma} \]</div>
+          <p><b>Intuition.</b> Higher vol spreads gamma out: the ATM peak falls (negative zomma near the money) while the wings gain gamma (positive zomma). A vol spike therefore reduces the gamma of ATM positions and increases the gamma of OTM ones.</p>
+          <p class="rule"><b>Rule of thumb.</b> If you are long wings for convexity, a vol spike helps twice: more vega and more gamma. If you are short ATM gamma, a vol crush concentrates your risk at the strike.</p>
+          <div class="widget" data-widget="greek" data-greek="zomma"></div>
+        </section>
+
+        <!-- Color -->
+        <section id="g-color" class="greek">
+          <h3>Color: gamma decay</h3>
+          <div class="formula">\[ \text{Color}=\frac{\partial\Gamma}{\partial t}=\Gamma\left(r-b+\frac{b\,d_1}{\sigma\sqrt T}+\frac{1-d_1d_2}{2T}\right) \]</div>
+          <p><b>Intuition.</b> As time passes, gamma concentrates at the strike: it rises for near-ATM options (positive color) and falls in the wings (negative color). This is why short-dated ATM gamma becomes violent into expiry, and why OTM options quietly lose their convexity.</p>
+          <p class="rule"><b>Rule of thumb.</b> Tomorrow's gamma ≈ today's + color × 1 day. Check it before weekends on any position with near-dated strikes close to spot.</p>
+          <div class="widget" data-widget="greek" data-greek="color"></div>
+        </section>
+
+        <!-- Ultima -->
+        <section id="g-ultima" class="greek">
+          <h3>Ultima: how volga changes with vol</h3>
+          <div class="formula">\[ \text{Ultima}=\frac{\partial\,\text{Volga}}{\partial\sigma}=\frac{\mathcal V}{\sigma^2}\left(d_1^2d_2^2-d_1d_2-d_1^2-d_2^2\right) \]</div>
+          <p><b>Intuition.</b> A third-order vol sensitivity: whether your vol convexity grows or shrinks when vol moves. Mostly relevant to exotic and tail books. For vanilla portfolios, it tells you how reliable your volga estimate is under a large vol shock.</p>
+          <p class="rule"><b>Rule of thumb.</b> If a 20-vol-point shock scenario disagrees with vega + ½·volga·shock², ultima is why. Use full revaluation (the board's spot×vol heatmap) instead of the Taylor expansion.</p>
+          <div class="widget" data-widget="greek" data-greek="ultima"></div>
+        </section>
+
+        <!-- Dual -->
+        <section id="g-dual" class="greek">
+          <h3>Dual delta and dual gamma: sensitivity to the strike</h3>
+          <div class="formula">\[ \frac{\partial V}{\partial K}=-\,w\,e^{-rT}N(w\,d_2),\qquad \frac{\partial^2 V}{\partial K^2}=\frac{e^{-rT}\,n(d_2)}{K\,\sigma\sqrt T} \]</div>
+          <p><b>Intuition.</b> Dual delta is minus the discounted risk-neutral probability of finishing in the money, which is why call spreads price digitals. Dual gamma is the discounted risk-neutral density at \(K\) (Breeden–Litzenberger, flat-vol version). These are the bridge from option prices to probabilities used on the <a href="#density">density</a> page.</p>
+          <p class="rule"><b>Rule of thumb.</b> A tight call spread \(C(K)-C(K+h)\) divided by \(h\) is a digital paying $1 above \(K\): its price is \(-\partial C/\partial K\). With a smile, add the skew term: \(-\partial C/\partial K - \mathcal V\,\partial\sigma/\partial K\).</p>
+          <div class="widget" data-widget="greek" data-greek="dual_delta"></div>
+          <div class="widget" data-widget="greek" data-greek="dual_gamma"></div>
+        </section>
+
+        <!-- Elasticity -->
+        <section id="g-elasticity" class="greek">
+          <h3>Elasticity \(\Lambda\): leverage</h3>
+          <div class="formula">\[ \Lambda=\frac{\partial V/V}{\partial S/S}=\Delta\,\frac{S}{V} \]</div>
+          <p><b>Intuition.</b> The percentage change in the option per 1% change in spot. OTM short-dated options have enormous elasticity (they are leveraged lottery tickets); deep ITM options behave like the underlying (Λ near 1).</p>
+          <p class="rule"><b>Rule of thumb.</b> Elasticity tells you how an option position compares to the same capital in the perp. A 10× elasticity option is like 10× leverage, except that the most you can lose is the premium.</p>
+          <div class="widget" data-widget="greek" data-greek="elasticity"></div>
+        </section>
+
+        <!-- Prob -->
+        <section id="g-prob" class="greek">
+          <h3>P(ITM): risk-neutral probability of finishing in the money</h3>
+          <div class="formula">\[ \mathbb Q(\text{ITM})=N(w\,d_2) \]</div>
+          <p><b>Intuition.</b> Under the pricing measure, the chance the option ends in the money. This flat-vol version ignores the smile; the density page uses the full smile, which matters in the tails. Compare it with delta: \(N(d_1)\gt N(d_2)\) for calls.</p>
+          <p class="rule"><b>Rule of thumb.</b> Risk-neutral, not real-world: see <a href="#density">what "25% chance" means</a>.</p>
+          <div class="widget" data-widget="greek" data-greek="prob_itm"></div>
+        </section>
+      </section>
+
+      <!-- ===================================================== THETA–GAMMA -->
+      <section id="theta-gamma" class="lsec">
+        <h2>The theta–gamma trade-off</h2>
+        <p>Plug the Greeks into the Black–Scholes PDE and the central identity of option trading falls out:</p>
+        <div class="formula">\[ \Theta+\tfrac12\sigma^2S^2\,\Gamma+b\,S\,\Delta-r\,V=0 \]</div>
+        <div class="formula">\[ \Longrightarrow\quad \Theta=-\tfrac12\,\Gamma\,S^2\sigma^2\qquad(b=r=0) \]</div>
+        <p>Theta and gamma are the same risk seen from two sides. Long gamma pays theta every day; short gamma collects it. Over a short interval \(\delta t\), a delta-hedged option earns</p>
+        <div class="formula">\[ \text{P\&amp;L}\;\approx\;\tfrac12\,\Gamma\,S^2\left[\left(\frac{\delta S}{S}\right)^2-\sigma^2_{\text{impl}}\,\delta t\right] \]</div>
+        <p>So the long-gamma holder makes money exactly when the realized squared return beats the implied variance for that interval. The <b>breakeven daily move</b> is \(\sigma_{\text{impl}}/\sqrt{365}\): this is the "breakeven move" KPI in the board's Greeks explorer.</p>
+        <div class="widget" data-widget="thetagamma"></div>
+        <p class="caption">Daily theta of a call (line) against \(-\tfrac12\sigma^2S^2\Gamma\) (dots). With zero rates and carry they coincide exactly at every spot. Switch to 5% rates to see the carry terms \(bS\Delta-rV\) separate them.</p>
+      </section>
+
+      <!-- ===================================================== GAMMA SCALPING -->
+      <section id="gamma-scalping" class="lsec">
+        <h2>Gamma scalping, with numbers</h2>
+        <p>Buy one 30-day ATM BTC straddle at 50% implied vol with BTC at $48,000 (zero rates). The straddle costs <b data-num="straddle">…</b> (<span data-num="straddle_pct">…</span> of spot). Its gamma is <span data-num="gamma">…</span> BTC per $1, its theta <b data-num="theta_day">…</b> per day and its vega <span data-num="vega">…</span> per vol point.</p>
+        <ol>
+          <li><b>Day 1, BTC rallies 3%</b> (+<span data-num="move3">…</span>). The straddle's delta goes from ≈0 to ≈+<span data-num="delta_after">…</span> BTC. Sell that much BTC (perp) to get flat again. Gamma P&amp;L ≈ \(\tfrac12\Gamma\,\delta S^2\) = <span data-num="gamma_pnl3">…</span>, against theta paid; net ≈ <b data-num="net3">…</b>.</li>
+          <li><b>Day 2, BTC falls back.</b> Delta flips negative; buy back the BTC you sold, lower. You have sold high and bought low: that is the scalp.</li>
+          <li><b>A quiet day, BTC moves 1%.</b> Gamma P&amp;L ≈ <span data-num="gamma_pnl1">…</span>, net ≈ <b data-num="net1">…</b>. Theta wins.</li>
+        </ol>
+        <p>The breakeven daily move is \(\sqrt{2|\Theta|/\Gamma}\) ≈ <b data-num="be">…</b> (<span data-num="be_pct">…</span>), which is exactly \(\sigma/\sqrt{365}\). Over the life of the trade, a hedged long straddle earns roughly vega × (realized − implied) in vol points. The simulation below hedges a straddle along a random path and compares the result with the theory.</p>
+        <div class="widget" data-widget="scalp"></div>
+        <p class="caption">One simulated path (lognormal with the realized vol you choose), delta-hedged at the chosen frequency with no costs. The orange line accumulates \(\tfrac12\Gamma S^2(\sigma_R^2-\sigma_I^2)\delta t\). Individual paths are noisy, because P&amp;L depends on <i>where</i> the moves happen relative to the strike (gamma is path-dependent). The average over 150 paths converges toward the theory. Set realized = implied and the average P&amp;L goes to about zero.</p>
+        <div class="callout"><b>Desk reality.</b> Re-hedging costs money (spreads, fees, funding on the perp hedge), so desks hedge on bands or time grids, not continuously. Hedging more often reduces P&amp;L variance but not its expectation.</div>
+      </section>
+
+      <!-- ===================================================== VEGA TERM -->
+      <section id="vega-term" class="lsec">
+        <h2>Vega across the term structure</h2>
+        <p>Vega grows like \(\sqrt T\), so a 1-year option has about \(\sqrt{12}\approx3.5\times\) the vega of a 1-month option. But front-month vol moves much more than back-month vol: short-dated implied vol reacts to every headline, while long-dated vol is anchored by mean reversion. Empirically, vol moves scale roughly like \(1/\sqrt T\).</p>
+        <ul>
+          <li>A "vega-neutral" calendar spread (short front, long back, equal vega) is <b>not</b> risk-neutral. It is short the front-end moves that actually happen. Desks often use <b>\(\sqrt T\)-weighted</b> (or time-weighted) vega to put maturities on a common footing.</li>
+          <li>Events load vega into one expiry. After the event that vega collapses (the "vol crush"), even if spot does not move.</li>
+          <li>Long-dated vega is the cheapest way to own vol carry. Short-dated gamma is the way to own realized moves. Know which one you are trading.</li>
+        </ul>
+      </section>
+
+      <!-- ===================================================== SKEW COST -->
+      <section id="skew-cost" class="lsec">
+        <h2>Vanna, volga, and why skew and smile cost money</h2>
+        <p>Why don't all strikes trade at the ATM vol? Because hedging an OTM option exposes you to risks that ATM options mostly don't have. The <b>vanna–volga</b> view, used on FX desks to price smiles, says the smile premium of an option is roughly</p>
+        <div class="formula">\[ V_{\text{market}}-V_{\text{BS}}(\sigma_{\text{ATM}})\;\approx\;\text{Vanna}\times(\text{price of vanna})\;+\;\text{Volga}\times(\text{price of volga}) \]</div>
+        <p>The market reveals those two prices through two liquid structures: the 25Δ <b>risk reversal</b> (almost pure vanna) and the 25Δ <b>butterfly</b> (almost pure volga).</p>
+        <ul>
+          <li><b>Negative RR</b> means the market charges for the scenario "spot down, vol up" (negative spot-vol correlation). Being long the put wing pays off twice in a crash: delta and vol. That double payoff is what you pay for.</li>
+          <li><b>Positive BF</b> means vol-of-vol is priced: wings gain when vol itself is volatile, so you pay for owning them.</li>
+        </ul>
+        <div class="widget" data-widget="vannavolga"></div>
+        <p class="caption">Greeks of standard structures at the strikes implied by 25 delta. The ATM straddle has vega but almost no vanna or volga. The risk reversal has near-zero vega but large vanna. The vega-neutral fly isolates volga.</p>
+      </section>
+
+      <!-- ===================================================== WEEKEND DECAY -->
+      <section id="weekend-decay" class="lsec">
+        <h2>Charm and weekend decay</h2>
+        <p>Our time convention is ACT/365 calendar time, so three days pass over a weekend for every option. Crypto trades through the weekend, so that is fair. US equity options do not trade on weekends, and the stock cannot move. In practice, market makers mark down equity implied vol into Friday's close to account for the low-variance weekend, so much of the weekend's theta is already in Friday's price.</p>
+        <p>What does still happen over the weekend is <b>charm</b>: three days of delta drift. The table shows how much a call's delta and value change from Friday to Monday if spot and vol are unchanged.</p>
+        <div class="widget" data-widget="weekend"></div>
+        <p class="caption">Same spot, same vol, three fewer days. OTM calls lose delta, ITM calls gain it. The effect grows sharply as expiry nears.</p>
+      </section>
+
+      <!-- ===================================================== PIN RISK -->
+      <section id="pin-risk" class="lsec">
+        <h2>Pin risk</h2>
+        <p>Into expiry, the delta of an ATM option becomes a step function. A few ticks decide whether the option finishes worth zero or worth one full unit of the underlying. A short-option book near a big open-interest strike faces huge, rapidly flipping hedges (gamma → ∞ at the strike). For physically settled equity options there is also <b>exercise uncertainty</b>: you do not know until after the close whether you will be assigned shares over the weekend.</p>
+        <div class="widget" data-widget="pin"></div>
+        <p class="caption">Call delta near the strike with 1 day, 2 hours and 15 minutes to expiry.</p>
+        <p>Deribit options are cash-settled on the average of the index over the 30 minutes before 08:00 UTC (per Deribit's contract specifications), which softens pinning to a single print. Large open interest at round strikes can still attract spot near expiry, as dealers' gamma hedging dampens moves away from the strike.</p>
+      </section>
+
+      <!-- ===================================================== PERPS -->
+      <section id="perps" class="lsec">
+        <h2>Perps vs options: funding vs the forward</h2>
+        <p>A <b>perpetual future</b> has no expiry. It is kept close to the index by <b>funding</b>: when the perp trades above the index, longs pay shorts (positive funding), and vice versa. On Hyperliquid funding is paid hourly, and the board annualizes it as \(f_{\text{ann}}=f_{\text{hourly}}\times24\times365\). Funding is not zero when the perp sits exactly on the index: Hyperliquid adds a fixed interest component. On the main dex it is 0.01% per 8 hours, so a calm BTC, ETH or HYPE perp shows about +11% a year (0.00125%/h × 8760). The xyz builder perps (stocks, gold, indices) use half that, about +5.5% a year: on the board every xyz name without a premium reads exactly +5.5%. Only funding <i>above</i> that floor says longs are paying up, and only funding below it says shorts are. The board and the asset page therefore show funding against the baseline: "baseline" (no premium), "+X over" or "X under".</p>
+        <p>An option expiry has its own <b>forward</b> \(F\). For crypto it is read directly from Deribit's per-expiry underlying price; for equities it comes from put-call parity. The forward implies a carry:</p>
+        <div class="formula">\[ b_{\text{implied}}=\frac{\ln(F/S)}{T}\qquad\text{vs}\qquad f_{\text{ann}}\ \ \text{(HL funding)} \]</div>
+        <ul>
+          <li>Both measure the price of leveraged long exposure. When perp funding is far above the options-implied carry, longs are paying more to hold the perp than the options market charges for the same exposure. That is a crowded long, and cash-and-carry traders will short the perp against long forwards or options.</li>
+          <li>Funding is a floating, hourly rate; the forward locks the carry to expiry. The term chart on each asset page shows both.</li>
+          <li>The perp is delta-one with no gamma or vega. Options add convexity. The perp is the natural <b>hedge instrument</b> for an option book, so funding is a real cost of delta-hedging.</li>
+        </ul>
+      </section>
+
+      <!-- ===================================================== FRAMES -->
+      <section id="frames" class="lsec">
+        <h2>Price frames: Hyperliquid vs the option venue</h2>
+        <p>The options and the perp do not reference exactly the same price. GLD is not gold (one GLD share is about a tenth of an ounce, minus fees), SPY is not the S&amp;P 500 index, and a Deribit index is not Hyperliquid's mid. To translate, we take a snapshot ratio at the time the option quotes were taken:</p>
+        <div class="formula">\[ \text{ratio}=\frac{\text{HL price at venue as-of}}{\text{venue spot at as-of}},\qquad K_{\text{HL}}=K\times\text{ratio} \]</div>
+        <p>The HL price at the venue's as-of comes from the Hyperliquid 1-minute candle containing that timestamp (falling back to coarser candles). Implied vols and moneyness are unchanged by the mapping; only the strike labels move. For crypto, the ratio is basically 1 plus a small basis. For ETF proxies, it absorbs the share-to-commodity conversion and the tracking difference.</p>
+        <div class="callout warn"><b>Proxy caveat.</b> GLD/SLV/USO vols are the market's vol for the ETF, which tracks but is not identical to the commodity perp. USO in particular holds a strip of crude futures, so its returns differ from front-month crude. Use proxy surfaces for shape and level, not to the decimal.</div>
+      </section>
+
+      <!-- ===================================================== WEEKEND GAP -->
+      <section id="weekend-gap" class="lsec">
+        <h2>The xyz weekend gap</h2>
+        <p>US options stop trading at 16:00 New York time on Friday. The Hyperliquid <code>xyz:</code> perps keep trading all weekend. The board shows how far the perp has moved since the option market's close, and puts that move in context with a z-score against the front implied vol:</p>
+        <div class="formula">\[ \text{gap}=\frac{\text{HL}_{\text{now}}}{\text{HL}_{\text{at venue close}}}-1,\qquad z=\frac{\ln(\text{HL}_{\text{now}}/\text{HL}_{\text{close}})}{\sigma_{\text{front}}\sqrt{\Delta t/365\text{d}}} \]</div>
+        <p>This is information the options market has not seen yet: a preview of where Monday's surface will be centered. Two caveats:</p>
+        <ul>
+          <li>Calendar-time \(\sigma\) <b>overstates</b> weekend variance. Studies since French and Roll (1986) find a weekend carries closer to one trading day's variance than three. The calendar z is therefore conservative: a z of 1 over a weekend is a bigger surprise than it looks.</li>
+          <li>Weekend perp liquidity is thin, and prices can overshoot before Monday's open.</li>
+        </ul>
+        <div class="widget" data-widget="gap"></div>
+      </section>
+
+      <!-- ===================================================== COIN-MARGINED -->
+      <section id="coin-margined" class="lsec">
+        <h2>Coin-margined (inverse) options and premium-adjusted delta</h2>
+        <p>Deribit's BTC and ETH options are <b>inverse</b>: quoted, margined and settled in the coin, not in dollars. A call's coin price is \(C_{\text{USD}}/F\). The pipeline verifies this convention (Black-76 on the per-expiry forward, then divide by \(F\)) and converts everything to USD for display. SOL and HYPE options on Deribit are <b>linear</b>, quoted in USDC.</p>
+        <p>The subtlety is <b>delta</b>. If your P&amp;L is counted in BTC and the premium is itself paid in BTC, part of your exposure is already in the premium. The delta that hedges a BTC-margined position is the <b>premium-adjusted delta</b>:</p>
+        <div class="formula">\[ \Delta_{\text{pa}}=\Delta-\frac{V}{F}\qquad\text{call: }\ \Delta_{\text{pa}}=\frac{K}{F}\,N(d_2) \]</div>
+        <ul>
+          <li>For calls, premium-adjusted delta is smaller than \(N(d_1)\), and it is not monotone in strike. Deep ITM calls have a premium-adjusted delta that falls back toward zero, so two strikes can share the same premium-adjusted delta.</li>
+          <li>For puts, premium-adjusted delta is more negative than the forward delta.</li>
+          <li>Screens and APIs differ in which delta they show. The board quotes standard forward deltas (and uses them to define 25Δ). Check which convention your venue uses before hedging off its number.</li>
+        </ul>
+        <div class="widget" data-widget="inverse"></div>
+      </section>
+
+      <!-- ===================================================== CHECKLIST -->
+      <section id="reading-board" class="lsec">
+        <h2>A desk checklist for reading the board</h2>
+        <ol class="checklist">
+          <li><b>Status and age.</b> Is the asset <span class="badge ok"><span class="ico" aria-hidden="true">✓</span>ok</span>, or stale/error? How old are the quotes? CBOE quotes are delayed and frozen over weekends; read equity surfaces as of Friday's close.</li>
+          <li><b>Level.</b> ATM 30d vs its own history (sparklines) and vs the vol cone. Is vol high or low <i>for this asset</i>?</li>
+          <li><b>VRP.</b> Implied minus realized: are options rich or cheap versus what the asset has delivered? Is there a reason (an event ahead)?</li>
+          <li><b>Term structure.</b> Contango or backwardation? Any forward-vol spike (event)? What is the implied event move, and how does it compare with past moves on that event?</li>
+          <li><b>Skew (RR25).</b> Which side is bid? Has it moved recently? Puts richening while spot rallies is a warning sign; calls richening is chase/squeeze.</li>
+          <li><b>Smile (BF25).</b> Are tails expensive? High BF with low ATM = the market expects a jump, not drift.</li>
+          <li><b>Density.</b> Read the probability table at the levels you care about, remembering it is risk-neutral.</li>
+          <li><b>Carry.</b> Funding vs implied carry: who is paying for leverage?</li>
+          <li><b>Weekend gap</b> (equities). Has the perp moved while options were shut? By how many sigmas?</li>
+          <li><b>Greeks.</b> Before putting on a structure, check its theta per day against its breakeven move. Check its vega against your vol view, and its spot×vol heatmap for the scenarios that hurt.</li>
+        </ol>
+      </section>
+
+      <!-- ===================================================== GLOSSARY -->
+      <section id="glossary" class="lsec">
+        <h2>Glossary</h2>
+        <dl class="glossary">
+          <dt>ATM</dt><dd>At the money. Here: strike at the forward (\(k=0\)), unless stated otherwise.</dd>
+          <dt>Backwardation / contango</dt><dd>Front vol above / below back vol.</dd>
+          <dt>BF25</dt><dd>25-delta butterfly: average of the 25Δ call and put vols minus ATM vol. Smile curvature.</dd>
+          <dt>Calendar arbitrage</dt><dd>Total variance decreasing with maturity at a fixed moneyness.</dd>
+          <dt>Constant maturity (CM30)</dt><dd>A value interpolated to exactly 30 days, using total variance.</dd>
+          <dt>Delta (forward)</dt><dd>\(N(d_1)\) on the forward; the convention used to label strikes.</dd>
+          <dt>Forward</dt><dd>The fair price today for delivery at expiry. The center of the smile and the mean of the risk-neutral density.</dd>
+          <dt>Forward vol</dt><dd>The implied vol for the window between two expiries.</dd>
+          <dt>Funding</dt><dd>Periodic payment between perp longs and shorts that keeps the perp near the index. Hourly on Hyperliquid.</dd>
+          <dt>Implied move</dt><dd>ATM straddle divided by the discounted forward: the expected absolute move to expiry, \(2(2N(\sigma\sqrt T/2)-1)\approx0.8\,\sigma\sqrt T\).</dd>
+          <dt>Inverse option</dt><dd>An option quoted and settled in the underlying coin (Deribit BTC/ETH).</dd>
+          <dt>IV</dt><dd>Implied volatility: the vol that makes the model price equal the market price.</dd>
+          <dt>Log-moneyness</dt><dd>\(k=\ln(K/F)\).</dd>
+          <dt>OTM / ITM</dt><dd>Out of / in the money. The pipeline uses OTM quotes only: puts below the forward, calls above.</dd>
+          <dt>Perp</dt><dd>Perpetual future: a delta-one contract with no expiry.</dd>
+          <dt>Risk-neutral (\(\mathbb Q\))</dt><dd>The probability measure implied by prices. It includes risk premia.</dd>
+          <dt>RR25</dt><dd>25-delta risk reversal: 25Δ call vol minus 25Δ put vol. Skew.</dd>
+          <dt>RV</dt><dd>Realized volatility, from past prices.</dd>
+          <dt>Straddle / strangle</dt><dd>Call + put at the same strike / at two OTM strikes.</dd>
+          <dt>SVI</dt><dd>Stochastic volatility inspired: a 5-parameter smile in total variance.</dd>
+          <dt>Total variance</dt><dd>\(w=\sigma^2T\). Adds over time; the natural interpolation variable.</dd>
+          <dt>Vol point</dt><dd>One percentage point of implied vol (60% → 61%).</dd>
+          <dt>VRP</dt><dd>Variance (vol) risk premium: implied minus realized.</dd>
+          <dt>xyz perps</dt><dd>Builder-deployed (HIP-3) Hyperliquid perps on stocks and commodities, e.g. <code>xyz:MU</code>.</dd>
+        </dl>
+      </section>
+
+      <!-- ===================================================== CAVEATS -->
+      <section id="caveats" class="lsec">
+        <h2>Data and caveats</h2>
+        <ul>
+          <li><b>Sources.</b> Hyperliquid info API (perp mids, funding, candles), Deribit public book summaries (crypto options), CBOE delayed-quote files (US options), Bybit (a cross-venue check for some alts). All public, all read-only, no keys.</li>
+          <li><b>American options.</b> US equity and ETF options are American. We use OTM quotes only, where the early-exercise premium is small, and treat them as European on the put-call-parity forward. Deep ITM implied vols would be biased; we do not use them.</li>
+          <li><b>Delayed and closed markets.</b> CBOE quotes are delayed and do not update outside US hours. Every surface carries its own as-of time. The board's age column tells you how fresh each one is.</li>
+          <li><b>Fits are models.</b> SVI is smooth by construction. Where quotes are sparse (far wings, long maturities, alts), the fit is an interpolation. Beyond the quoted strikes it is an extrapolation: the 3-D surface marks the quoted edge of every expiry with dashed lines and can clip to it ("Quoted strikes").</li>
+          <li><b>Not advice.</b> This is an educational tool that explains what is priced. It does not recommend trades.</li>
+        </ul>
+        <p class="faint small">Further reading: J. Gatheral, <i>The Volatility Surface</i> (2006); E. G. Haug, <i>The Complete Guide to Option Pricing Formulas</i> (2007); S. Natenberg, <i>Option Volatility and Pricing</i>; C. Bennett, <i>Trading Volatility</i>; Gatheral &amp; Jacquier, "Arbitrage-free SVI volatility surfaces" (2014); Breeden &amp; Litzenberger (1978).</p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site">
+    <p>Interactive charts on this page run entirely in your browser using <code>greeks.js</code>, the same pricing library as the board. Educational tool, not investment advice.</p>
+  </footer>
+  <noscript><p style="padding:20px">The formulas and text work without JavaScript; the interactive charts need it.</p></noscript>
+</body>
+</html>
