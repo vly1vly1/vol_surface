@@ -15,7 +15,7 @@ Greeks**. Every strike is mapped into Hyperliquid price terms. It publishes the
 result as a static dashboard plus an interactive teaching guide on GitHub Pages,
 and refreshes it hourly with a scheduled GitHub Action.
 
-**Live site: <https://vly1vly1.github.io/vol_surface/>** — dashboard; the teaching guide is at <https://vly1vly1.github.io/vol_surface/learn.html>. Rebuilt hourly by GitHub Actions.
+**Live site:** this repository's GitHub Pages site — `https://<owner>.github.io/vol_surface/` (linked in the repo's *About* box); the teaching guide is `learn.html` on the same site. Rebuilt hourly by GitHub Actions.
 
 Educational tool, not investment advice. Probabilities are risk-neutral (they
 include risk premia) and are not forecasts.
