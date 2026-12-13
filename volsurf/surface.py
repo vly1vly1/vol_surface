@@ -553,6 +553,12 @@ def arbfree_refit(p0: SVIParams, k, iv, T: float, weights, k_check, *,
     om = np.asarray(weights, dtype=float)
     om = om / om.mean()
     kc = np.asarray(k_check, dtype=float)
+    # Feasibility is confirmed on the SAME dense grid arb_check uses, not just on k_check: g can dip
+    # below zero between coarse nodes (seen on CI: coarse min g 6.5e-5, fine 1.6e-5 locally and < 0 on
+    # another BLAS). When that happens the penalty switches to the dense grid (state["kc"]).
+    k_rng = (float(kc.min()), float(kc.max()))
+    kc_dense = np.unique(np.concatenate([kc, np.linspace(k_rng[0], k_rng[1], 2001)]))
+    state = {"kc": kc}
     kmin, kmax = float(k.min()), float(k.max())
     span = max(kmax - kmin, 1e-3)
     wmax = float(np.max(iv * iv * T))
@@ -571,9 +577,10 @@ def arbfree_refit(p0: SVIParams, k, iv, T: float, weights, k_check, *,
 
     def violation(x):
         pp = P(x)
-        g = np.asarray(g_function(kc, pp), dtype=float)
+        kcur = state["kc"]
+        g = np.asarray(g_function(kcur, pp), dtype=float)
         g = np.where(np.isfinite(g), g, -1.0)
-        c = np.asarray(svi_cdf(kc, pp), dtype=float)
+        c = np.asarray(svi_cdf(kcur, pp), dtype=float)
         c = np.where(np.isfinite(c), c, 2.0)
         v1 = np.maximum(ARB_G_FLOOR - g, 0.0)
         v4 = 100.0 * (np.maximum(c - 1.0, 0.0) + np.maximum(-c, 0.0))   # scaled: 1e-2 of cdf ~ 1 of g
@@ -622,6 +629,9 @@ def arbfree_refit(p0: SVIParams, k, iv, T: float, weights, k_check, *,
             except Exception:  # noqa: BLE001
                 break
             _, feas = violation(x)
+            if feas and not arb_check(P(x), k_rng)["ok"]:
+                feas = False                  # feasible on the nodes, not between them: watch every point
+                state["kc"] = kc_dense
             if feas:
                 f = soft(x)
                 if best is None or f < best[0]:

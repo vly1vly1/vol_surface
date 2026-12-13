@@ -208,3 +208,20 @@ def test_manifest_and_history_carry_the_constant_7d_move(built, aid):
     assert build.manifest_row(UNIVERSE_BY_ID[aid], None)["move7_pct"] is None
     # the board reads funding against the dex's fixed baseline (main 0.1095/yr, xyz 0.05475/yr)
     assert row["funding_baseline_ann"] == pytest.approx(0.1095 if aid == "BTC" else 0.05475, rel=1e-9)
+
+
+@pytest.mark.parametrize("n_nodes", [11, 21, 41])
+def test_arbfree_refit_is_arbitrage_free_between_check_nodes(n_nodes):
+    """The refit's contract holds on the dense grid arb_check uses, not just on the (possibly coarse)
+    k_check nodes: g can dip below zero between nodes (a CI runner's BLAS once found such a dip that
+    this machine's optimizer path happened to avoid). A coarse k_check makes that deterministic."""
+    T = 7 / 365
+    k = np.linspace(-0.15, 0.12, 28)
+    coarse = np.linspace(-0.3, 0.3, n_nodes)
+    for p0 in (SVIParams(0.0008, 0.05, -0.9, 0.0, 0.01), SVIParams(0.0006, 0.08, -0.8, 0.01, 0.006)):
+        iv = np.asarray(svi_iv(k, T, p0), dtype=float)
+        atm = float(svi_iv(0.0, T, p0))
+        for kw in ({}, {"atm_band": (atm - 0.0015, atm + 0.0015)}):
+            res = surface.arbfree_refit(p0, k, iv, T, np.ones_like(k), coarse, **kw)
+            assert res is not None
+            assert surface.arb_check(res[0], (-0.3, 0.3))["ok"]
